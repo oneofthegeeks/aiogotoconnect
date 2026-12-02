@@ -19,7 +19,7 @@ python3 -m venv .venv
 ## Testing
 pytest: `.venv/bin/python -m pytest -W error`. All protocol tests run against a fake GoTo SIP server in `tests/sip/fake_goto.py` (UDP, or TLS with an ssl_context) - no network. Live check: `examples/make_call.py`.
 
-SMS package: unit tests in `tests/sms/` (aiohttp fake GoTo in `tests/sms/fake_goto.py`, httpx ASGI transport); `docs/conformance.md` maps C1-C25 to test names, so keep it in sync when renaming tests. Browser e2e: `.venv/bin/python -m pytest e2e` (needs `playwright install chromium`). Lint/types: `.venv/bin/ruff check src/aiogotoconnect/sms tests/sms && .venv/bin/ruff format --check src/aiogotoconnect/sms tests/sms && .venv/bin/mypy (scoped; the older modules are not linted)`.
+SMS package: unit tests in `tests/sms/` (aiohttp fake GoTo in `tests/sms/fake_goto.py`, httpx ASGI transport); `docs/conformance.md` maps C1-C37 to test names, so keep it in sync when renaming tests. Browser e2e: `.venv/bin/python -m pytest e2e` (needs `playwright install chromium`). Lint/types: `.venv/bin/ruff check src/aiogotoconnect/sms tests/sms && .venv/bin/ruff format --check src/aiogotoconnect/sms tests/sms && .venv/bin/mypy (scoped; the older modules are not linted)`.
 
 ## Deployment
 Tag `vX.Y.Z` (admin-only via tag ruleset) -> GitHub Actions `publish.yml` -> the `pypi` environment PAUSES for the maintainer's manual approval in the Actions UI -> PyPI trusted publishing. Main is PR-only (required checks: test 3.12 + 3.13); work lands via PRs the maintainer merges. No Docker - it's a library.
@@ -28,7 +28,7 @@ Secrets (SIP device + OAuth client for live smoke tests): Infisical `home` proje
 ## Key Files
 `src/aiogotoconnect/`: `auth.py` (GoToOAuth, TokenProvider), `messaging.py` (GoToMessaging), `exceptions.py`, `sip/messages.py` (builders, digest), `sip/transport.py` (UDP/TLS), `sip/audio.py` (WAV -> G.711/G.722 payload), `sip/g722.py` (pure-Python G.722 encoder; decoder is test-only), `sip/rtp.py` (RtpSender), `sip/call.py` (GoToVoice, CallResult).
 
-`src/aiogotoconnect/sms/` (one module per goto-sms Node file): `client.py` (`create_goto_sms`, `GoToSms` lifecycle), `core.py` (resolved options, `AuthorizeRequest`), `oauth.py`, `directory.py`, `send.py`, `optouts.py`, `log.py`, `secrets.py` (AES-GCM), `inbound/` (`webhook.py`, `poller.py`, `processor.py`, `keywords.py`, `calls.py` = `watch_calls` / `on("call")`, Node has it since goto-sms 0.3.0), `server/` (`handlers.py` framework-free, `asgi.py` adapter, `status.py`), `store/` (file, memory, sqlite, `conformance.py` shared store tests), `setup/` (vendored page + `SETUP_UI_VERSION`), `testing.py`. Also `docs/conformance.md`, `examples/fastapi-app/`, `e2e/`, `scripts/update-setup-page.sh`.
+`src/aiogotoconnect/sms/` (one module per goto-sms Node file): `client.py` (`create_goto_sms`, `GoToSms` lifecycle), `core.py` (resolved options, `AuthorizeRequest`), `oauth.py`, `login_gate.py` (the `allow_login` hook), `directory.py`, `send.py`, `optouts.py`, `log.py`, `secrets.py` (AES-GCM), `inbound/` (`webhook.py`, `poller.py`, `processor.py`, `keywords.py`, `calls.py` = `watch_calls` / `on("call")`, Node has it since goto-sms 0.3.0), `server/` (`handlers.py` framework-free, `asgi.py` adapter, `status.py`), `store/` (file, memory, sqlite, `conformance.py` shared store tests), `setup/` (vendored page + `SETUP_UI_VERSION`), `testing.py`. Also `docs/conformance.md`, `examples/fastapi-app/`, `e2e/`, `scripts/update-setup-page.sh`.
 
 ## Gotchas
 - GoTo challenges with 407 (Proxy-Authenticate), not 401; 401 is handled too.

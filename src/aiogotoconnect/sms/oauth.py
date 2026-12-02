@@ -26,6 +26,7 @@ from aiogotoconnect.sms.errors import (
     GoToApiError,
     GoToSmsError,
     LoginExpiredError,
+    LoginRefusedError,
     NotConfiguredError,
     TemporaryError,
 )
@@ -33,17 +34,21 @@ from aiogotoconnect.sms.http import error_name
 from aiogotoconnect.sms.store.types import GoToSmsStore, Json
 
 if TYPE_CHECKING:  # keeps `cryptography` (the optional [sms] extra) out of this module's imports
+    from aiogotoconnect.sms.login_gate import LoginGate
     from aiogotoconnect.sms.secrets import SecretBox
 
 STATE_TTL_MS = 10 * 60_000
 REUSE_MARGIN_MS = 60_000  # refresh once the access token is within 60 s of expiry
 DEFAULT_TIMEOUT_S = 10.0
 DEFAULT_EXPIRES_IN_S = 3600
+MAX_LOGIN_CHECKS = 3
 STATE_PREFIX = "state:"
 # 32 random bytes as base64url, unpadded. fullmatch, so a trailing newline is rejected.
 STATE_FORMAT = re.compile(r"[A-Za-z0-9_-]{43}")
 OAUTH_ERROR_FORMAT = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 SEED_REFUSED = "GoTo refused GOTO_REFRESH_TOKEN; set a new one or connect from the setup page"
+SEED_NOT_ALLOWED = "The GOTO_REFRESH_TOKEN account isn't allowed for this app"
+LOGIN_KEPT_CHANGING = "The stored GoTo login kept changing while it was being checked"
 NOT_CONNECTED = "Not connected to GoTo — open the setup page and click Connect"
 
 RefreshSource = Literal["login", "seeded-from-env"]
@@ -145,6 +150,7 @@ class GoToAuth:
         logger: logging.Logger,
         now: Callable[[], float],
         timeout_s: float = DEFAULT_TIMEOUT_S,
+        gate: "LoginGate | None" = None,
     ) -> None:
         self._store = store
         self._tenant = tenant
@@ -156,12 +162,15 @@ class GoToAuth:
         self._logger = logger
         self._now = now
         self._timeout_s = timeout_s
+        # The host's allow_login hook; without one every login is allowed.
+        self._gate = gate
         # The in-flight refresh/seed; every concurrent caller awaits this same task.
         self._in_flight: asyncio.Task[str] | None = None
-        # Hashes of env seeds GoTo refused while no tokens were stored. In memory on purpose
-        # (Node ruling R12): env only changes on restart, so this fails fast for the rest of the
-        # process, while a restart with a different seed is tried normally.
-        self._refused_seeds: set[str] = set()
+        # Hashes of env seeds GoTo (or the gate) refused while no tokens were stored, with the
+        # message to fail with. In memory on purpose (Node ruling R12): env only changes on
+        # restart, so this fails fast for the rest of the process, while a restart with a different
+        # seed is tried normally.
+        self._refused_seeds: dict[str, str] = {}
 
     async def start_connect(self) -> str:
         """Returns the GoTo authorize URL and saves its state for the callback."""
@@ -199,6 +208,8 @@ class GoToAuth:
             raise GoToApiError(
                 200, "GoTo returned no refresh token for the login", token_endpoint=True
             )
+        if self._gate is not None and not await self._gate.allows(t.access_token):
+            raise LoginRefusedError()
         # A plain set: a fresh login replaces whatever was there. An in-flight refresh will lose
         # its compare_and_set and pick these tokens up instead.
         record = self._record(t, self._box.seal(t.refresh_token), "login")
@@ -220,8 +231,9 @@ class GoToAuth:
         if tokens is None:
             if not seed or not seed_hash:
                 raise NotConfiguredError(NOT_CONNECTED)
-            if seed_hash in self._refused_seeds:
-                raise LoginExpiredError(SEED_REFUSED)
+            refused = self._refused_seeds.get(seed_hash)
+            if refused is not None:
+                raise LoginExpiredError(refused)
             return await self._exclusive(lambda: self._seed_flight(seed, seed_hash))
         if await self._login_expired():
             raise LoginExpiredError()
@@ -249,6 +261,40 @@ class GoToAuth:
         if await self._login_expired():
             raise LoginExpiredError()
         return await self._exclusive(lambda: self._refresh_flight(True))
+
+    async def check_stored_login(self) -> None:
+        """Removes the stored login if the gate refuses its account. Run at startup, for a login
+        stored before the hook existed or changed. An expired access token still names the user
+        but can't be used to look up the email, so then the hook gets the user id only."""
+        if self._gate is None:
+            return
+        # A login written while the last one was judged is judged on its own, up to a limit.
+        for _ in range(MAX_LOGIN_CHECKS):
+            # The raw value, so the compare below also matches a record with fields we don't know.
+            stored = await self._store.get(self._tenant, "tokens")
+            tokens = _as_token_record(stored)
+            if tokens is None:
+                return
+            try:
+                access = self._open_token(tokens["access"])
+            except NotConfiguredError:
+                # Sealed with another key: this process can't read it (it may be readable again),
+                # so keep it.
+                return
+            if await self._gate.allows(access, lookup=self._fresh(tokens)):
+                return
+            # compare_and_set, then delete (as _consume_state does, with a marker for Node's null):
+            # the store has no compare-and-delete. The marker is not a token record, so it reads
+            # as no login.
+            if await self._store.compare_and_set(self._tenant, "tokens", stored, {"removed": True}):
+                await self._store.delete(self._tenant, "tokens")
+                await self._store.delete(self._tenant, "login_expired")
+                self._logger.warning(
+                    "goto-sms: removed the stored GoTo login: the hook refused this account"
+                )
+                return
+        # Startup fails: the stored login was never shown to be allowed, so it must not be used.
+        raise TemporaryError(LOGIN_KEPT_CHANGING)
 
     async def disconnect(self) -> None:
         await self._store.delete(self._tenant, "tokens")
@@ -335,28 +381,36 @@ class GoToAuth:
                 {"grant_type": "refresh_token", "refresh_token": seed}, creds
             )
         except LoginExpiredError:
-            # A refused seed never sets login_expired (Node ruling R12): it says nothing about
-            # the login we already hold, if any.
-            if prev is None:
-                self._refused_seeds.add(seed_hash)
-                raise LoginExpiredError(SEED_REFUSED) from None
-            # Record the seed as tried on the existing tokens, so this same bad seed isn't
-            # retried on every call, then keep serving the existing login.
-            tried = prev.copy()
-            tried["seedHash"] = seed_hash
-            await self._commit(prev, tried)
-            self._logger.warning(
-                "GOTO_REFRESH_TOKEN changed but GoTo refused it; keeping the existing login"
+            return await self._seed_refused(prev, seed_hash, SEED_REFUSED, "GoTo refused it")
+        if self._gate is not None and not await self._gate.allows(t.access_token):
+            return await self._seed_refused(
+                prev, seed_hash, SEED_NOT_ALLOWED, "its account isn't allowed"
             )
-            if await self._login_expired():
-                raise LoginExpiredError() from None
-            return await self._refresh_flight(False)
         nxt = self._record(t, self._box.seal(t.refresh_token or seed), "seeded-from-env", seed_hash)
         if not await self._commit(prev, nxt):
             return await self._current_access()
         await self._store.delete(self._tenant, "login_expired")
         self._logger.debug("goto-sms: seeded GoTo login from GOTO_REFRESH_TOKEN")
         return t.access_token
+
+    async def _seed_refused(
+        self, prev: TokenRecord | None, seed_hash: str, message: str, why: str
+    ) -> str:
+        """A refused seed never sets login_expired (Node ruling R12): it says nothing about the
+        login we already hold (`prev`), if any. Without one this raises `message`, now and on
+        later calls."""
+        if prev is None:
+            self._refused_seeds[seed_hash] = message
+            raise LoginExpiredError(message) from None
+        # Record the seed as tried on the existing tokens, so this same bad seed isn't retried on
+        # every call, then keep serving the existing login.
+        tried = prev.copy()
+        tried["seedHash"] = seed_hash
+        await self._commit(prev, tried)
+        self._logger.warning("GOTO_REFRESH_TOKEN changed but %s; keeping the existing login", why)
+        if await self._login_expired():
+            raise LoginExpiredError() from None
+        return await self._refresh_flight(False)
 
     async def _commit(self, prev: TokenRecord | None, nxt: TokenRecord) -> bool:
         """Write `nxt` only if `tokens` is still what this refresh started from. Losing means

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from aiogotoconnect.sms.inbound.poller import Poller
     from aiogotoconnect.sms.inbound.processor import InboundProcessor
     from aiogotoconnect.sms.log import MessageLog
+    from aiogotoconnect.sms.login_gate import AllowLogin
     from aiogotoconnect.sms.oauth import GoToAuth
     from aiogotoconnect.sms.optouts import OptOuts
     from aiogotoconnect.sms.secrets import SecretBox
@@ -75,6 +76,8 @@ class ResolvedOptions:
     redirect_uri: str | None = None
     data_dir: str | None = None
     authorize: Authorize | None = None
+    # Which GoTo accounts the app may use; without it every login is allowed.
+    allow_login: "AllowLogin | None" = None
     allow_unauthenticated_setup: bool = False
     back: BackLink | None = None
     login_url: str | None = None

@@ -1,4 +1,4 @@
-# Conformance map (C1-C31)
+# Conformance map (C1-C37)
 
 The goto-sms conformance checklist ([`contract/conformance.md`](https://github.com/oneofthegeeks/goto-sms/blob/main/contract/conformance.md)) maps to these Python tests. Names are searchable in `tests/sms/`. Parametrized tests are listed by function name. Tests run against the in-process fake GoTo in `tests/sms/fake_goto.py`, never the real service.
 
@@ -45,3 +45,15 @@ Call watching (`watch_calls=True`, `sms.on("call")`). All in `tests/sms/test_cal
 | C30 | A refusal sets `calls.error` = `calls_scope`, backs off to hourly until the login changes, never marks the login expired, and a good look clears it | `test_403_sets_calls_scope_and_a_good_look_clears_it`; `test_repeated_401_never_marks_login_expired_and_backs_off`; `test_a_new_login_lifts_the_back_off` |
 | C31 | Caller number and caller ID never appear in logs at info or above, nor in the status payload | `test_caller_details_never_reach_info_logs`; `test_call_handler_exception_does_not_stop_the_next`; `test_status_calls_carries_the_error` |
 
+## Login hook (C32-C37)
+
+The login hook (`allow_login=`; Node `allowLogin`). All in `tests/sms/test_login_gate.py`.
+
+| #   | Behaviour | Python test(s) |
+| --- | --- | --- |
+| C32 | A refused login stores nothing, leaves an existing login alone, and the callback redirects to `./?error=login_refused` naming no account | `test_c32_a_refused_login_stores_nothing_and_leaves_the_existing_login_alone`; `test_c32_the_callback_redirects_with_login_refused` |
+| C33 | A refused `GOTO_REFRESH_TOKEN` seed stores nothing and is not retried; with a stored login, that login stays in use | `test_c33_a_refused_seed_stores_nothing_and_is_not_retried`; `test_c33_a_refused_seed_keeps_the_existing_login` |
+| C34 | At startup a stored login the hook refuses is removed; an expired access token is judged by user id alone with no request; an unreadable login is kept and the hook is not called; nothing but the identity lookup is asked of GoTo before the hook settles | `test_c34_a_stored_login_the_hook_refuses_is_removed_at_start`; `test_c34_a_stored_login_with_unknown_fields_is_removed_too`; `test_c34_a_stored_login_the_hook_allows_is_kept`; `test_c34_an_expired_stored_login_is_judged_by_user_id_without_a_request`; `test_c34_an_unreadable_stored_login_is_kept_and_the_hook_is_not_called`; `test_c34_nothing_but_the_identity_lookup_is_asked_of_goto_before_the_hook_settles` |
+| C35 | Only a literal `True` allows: an exception or any other value refuses | `test_c35_a_throwing_rejecting_or_non_boolean_hook_refuses` |
+| C36 | With no hook there is no identity request | `test_c36_no_hook_makes_no_identity_request` |
+| C37 | The user id and addresses never reach info-or-above logs, the status payload or a redirect | `test_c37_user_id_and_email_never_reach_info_logs_or_status`; `test_c32_the_callback_redirects_with_login_refused` (the redirect) |

@@ -46,6 +46,13 @@ class SendFailedError(GoToSmsError):
         self.result = result
 
 
+class LoginRefusedError(GoToSmsError):
+    """The host's `allow_login` hook refused the GoTo account; nothing was stored."""
+
+    def __init__(self, message: str = "This GoTo account isn't allowed for this app") -> None:
+        super().__init__(message, "login_refused")
+
+
 class DecryptError(GoToSmsError):
     """A sealed secret could not be opened: wrong key, tampering, or a malformed string."""
 

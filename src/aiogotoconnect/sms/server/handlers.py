@@ -98,6 +98,7 @@ BAD_REQUEST = frozenset(
         "invalid_inbound",
         "not_configured",
         "login_expired",
+        "login_refused",
         "bad_state",
         "no_public_url",
     }

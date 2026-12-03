@@ -61,16 +61,27 @@ class _Override:
 class Tokens:
     """valid: access tokens the API accepts (clear() it to force a 401).
     refresh: the refresh token the token endpoint accepts (and returns on code exchange).
-    codes: authorization code -> required redirect_uri ('' = any)."""
+    codes: authorization code -> required redirect_uri ('' = any).
+    sub: when set, every issued access token is an unsigned JWT naming this user."""
 
     valid: set[str] = field(default_factory=set)
     refresh: str = "refresh-1"
     rotate_on_refresh: bool = False
     codes: dict[str, str] = field(default_factory=dict)
+    sub: str | None = None
 
 
 def _token() -> str:
     return secrets.token_hex(16)
+
+
+def _b64url(text: str) -> str:
+    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+
+
+def jwt_of(payload: str) -> str:
+    """A JWT-shaped token around a raw JSON payload; the signature means nothing."""
+    return f"{_b64url(json.dumps({'alg': 'none'}))}.{_b64url(payload)}.sig"
 
 
 def _timestamp_ms(value: Any) -> float:
@@ -261,7 +272,8 @@ class FakeGoTo:
             return FakeResponse(400, {"error": "invalid_request"})
 
         def issue(refresh: str | None = None) -> FakeResponse:
-            access = _token()
+            sub = self.tokens.sub
+            access = _token() if sub is None else jwt_of(json.dumps({"sub": sub, "jti": _token()}))
             self.tokens.valid.add(access)
             payload: dict[str, Any] = {
                 "access_token": access,

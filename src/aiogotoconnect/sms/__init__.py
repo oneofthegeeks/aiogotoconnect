@@ -18,11 +18,13 @@ from aiogotoconnect.sms.errors import (
     GoToApiError,
     GoToSmsError,
     LoginExpiredError,
+    LoginRefusedError,
     NotConfiguredError,
     SendFailedError,
     TemporaryError,
 )
 from aiogotoconnect.sms.inbound.keywords import KeywordReplies
+from aiogotoconnect.sms.login_gate import AllowLogin, GoToLogin, token_user_id
 from aiogotoconnect.sms.optouts import OptOutSource
 from aiogotoconnect.sms.phone import normalize_phone
 from aiogotoconnect.sms.server.status import CallsStatus, IncomingError, StatusPayload
@@ -41,6 +43,7 @@ __all__ = [
     "DEFAULT_API_BASE",
     "DEFAULT_AUTH_BASE",
     "VERSION",
+    "AllowLogin",
     "Authorize",
     "AuthorizeRequest",
     "CallsStatus",
@@ -48,6 +51,7 @@ __all__ = [
     "DecryptError",
     "FileStore",
     "GoToApiError",
+    "GoToLogin",
     "GoToSms",
     "GoToSmsError",
     "GoToSmsStore",
@@ -60,6 +64,7 @@ __all__ = [
     "KeywordReplies",
     "LogEntry",
     "LoginExpiredError",
+    "LoginRefusedError",
     "MemoryStore",
     "NotConfiguredError",
     "OptOutSource",
@@ -72,4 +77,5 @@ __all__ = [
     "TemporaryError",
     "create_goto_sms",
     "normalize_phone",
+    "token_user_id",
 ]

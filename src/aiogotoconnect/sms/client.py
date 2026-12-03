@@ -47,6 +47,7 @@ from aiogotoconnect.sms.inbound.keywords import DEFAULT_REPLIES, KeywordReplies
 from aiogotoconnect.sms.inbound.poller import Poller
 from aiogotoconnect.sms.inbound.processor import InboundProcessor, MessageHandler, call_handlers
 from aiogotoconnect.sms.log import MessageLog
+from aiogotoconnect.sms.login_gate import AllowLogin, LoginGate
 from aiogotoconnect.sms.oauth import GoToAuth
 from aiogotoconnect.sms.optouts import OptOuts, OptOutSource
 from aiogotoconnect.sms.send import Sender
@@ -229,6 +230,10 @@ class GoToSms:
         self._call_listeners: dict[CallHandler, None] = {}
         self._call_warned = False
         self._lock_owner = str(uuid.uuid4())
+        # What close() stops and releases: set before the lock is claimed, so also after a failed
+        # or cancelled start.
+        self._started: Core | None = None
+        # What `core` exposes: set only once the stored login has been checked.
         self._core: Core | None = None
         self._closed = False
         self._start_task: asyncio.Task[Core] | None = None
@@ -244,10 +249,11 @@ class GoToSms:
     # --- lifecycle ---
 
     async def start(self) -> None:
-        """Resolves the encryption key, takes the process lock, replays pending inbound texts and
-        starts the poller in polling mode (Node's `ready`). Idempotent and shared by concurrent
-        callers. A startup error is cached and raised again (status() then reports it); a
-        cancelled startup is not cached, so a later call retries."""
+        """Resolves the encryption key, takes the process lock, checks the stored login (with
+        `allow_login`, it waits for the hook), replays pending inbound texts and starts the poller
+        in polling mode (Node's `ready`). Idempotent and shared by concurrent callers. A startup
+        error is cached and raised again (status() then reports it); a cancelled startup is not
+        cached, so a later call retries."""
         await self._ready_core()
 
     async def _ready_core(self) -> Core:
@@ -284,7 +290,7 @@ class GoToSms:
             return await self._build()
         except BaseException:
             # A failed start is cached and a cancelled one rebuilds everything, so the session it
-            # made is never used again. self._core stays, as in Node, so close() can still let
+            # made is never used again. self._started stays, as in Node, so close() can still let
             # go of a lock the start took.
             await self._close_owned_session()
             raise
@@ -292,6 +298,8 @@ class GoToSms:
     async def _build(self) -> Core:
         from aiogotoconnect.sms.secrets import SecretBox, resolve_encryption_key
 
+        # A start cancelled late may have left one; this start must check the login again first.
+        self._core = None
         o = self._options
         logger, tenant, now = self._logger, self._tenant, o.now
         key, source = await resolve_encryption_key(self._encryption_key, o.env, o.data_dir, logger)
@@ -318,6 +326,11 @@ class GoToSms:
             redirect_uri=o.redirect_uri or "",
             logger=logger,
             now=now,
+            gate=(
+                LoginGate(o.allow_login, session, o.api_base_url, logger)
+                if o.allow_login is not None
+                else None
+            ),
         )
         http = create_goto_http(
             session, o.api_base_url, auth.get_access_token, auth.force_refresh, logger=logger
@@ -391,9 +404,12 @@ class GoToSms:
                 now=now,
                 logger=logger,
             )
-        self._core = c
+        self._started = c
 
         await self._claim_lock(c)
+        # Before anything uses the stored login.
+        await auth.check_stored_login()
+        self._core = c
         # Finish anything persisted but not processed (a crash mid-STOP) before taking new texts.
         await c.processor.replay_pending()
         if self._closed:
@@ -420,7 +436,7 @@ class GoToSms:
         if lock_task is not None:
             lock_task.cancel()
             await asyncio.wait([lock_task])
-        c = self._core
+        c = self._started
         if c is not None:
             c.poller.stop()
             await c.poller.idle()
@@ -647,7 +663,7 @@ class GoToSms:
     @property
     def core(self) -> Core:
         """Internal, for the package's own handlers; may change in any release. Raises until
-        start() has built it."""
+        start() has built it and checked the stored login."""
         if self._core is None:
             raise GoToSmsError("goto-sms is not ready yet; await sms.start() first", "not_ready")
         return self._core
@@ -661,6 +677,7 @@ def create_goto_sms(
     store: GoToSmsStore | None = None,
     tenant: str = "default",
     authorize: Authorize | None = None,
+    allow_login: AllowLogin | None = None,
     allow_unauthenticated_setup: bool = False,
     back_url: str | None = None,
     back_label: str | None = None,
@@ -688,7 +705,16 @@ def create_goto_sms(
     now: Callable[[], float] | None = None,
 ) -> GoToSms:
     """Creates the facade. Validation runs here, synchronously (link options, the log_only production
-    guards); the async work waits for start(). Intervals are seconds; `now` returns epoch ms."""
+    guards); the async work waits for start(). Intervals are seconds; `now` returns epoch ms.
+
+    `allow_login` (sync or async) says which GoTo accounts this app may use: asked before a new
+    login or GOTO_REFRESH_TOKEN seed is stored, and about the stored login at startup (removed when
+    refused). Only True allows; an exception refuses too, so catch your own transient errors. Decide
+    by `user_id`: the addresses can be missing, and usually are at startup. To match one, check
+    `emails`: `email` alone can be None while `emails` isn't empty."""
+    # Anything else (False, "") would silently turn the check off.
+    if allow_login is not None and not callable(allow_login):
+        raise TypeError("goto-sms: allow_login must be callable")
     _require_cryptography()
     env = os.environ if env is None else env
     log = _silent_logger() if logger is False else (logger or logging.getLogger(DEFAULT_LOGGER))
@@ -716,6 +742,7 @@ def create_goto_sms(
         redirect_uri=f"{resolved_url}{mount}/callback" if resolved_url else None,
         data_dir=resolved_dir,
         authorize=authorize,
+        allow_login=allow_login,
         allow_unauthenticated_setup=allow_unauthenticated_setup,
         back=BackLink(back, config_value(back_label) or "the app") if back else None,
         login_url=login,

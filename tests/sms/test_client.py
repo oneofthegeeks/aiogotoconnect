@@ -708,9 +708,13 @@ async def test_a_cancelled_start_is_not_cached_a_later_start_retries(
     with pytest.raises(asyncio.CancelledError):
         await sms.start()
     assert sessions and sessions[0].closed, "the cancelled start closed the session it made"
-    # As in Node, the core is kept (close() can still release a lock it took); the retry
-    # builds a fresh one on a fresh session.
-    stale = sms.core
+    # As in Node, what was built is kept for close() (it can still release a lock it took) but
+    # not exposed before the stored-login check; the retry builds a fresh one on a fresh session.
+    stale = sms._started
+    assert stale is not None
+    with pytest.raises(GoToSmsError) as e:
+        _ = sms.core
+    assert e.value.code == "not_ready"
     await sms.start()
     assert store.claims == 2
     assert sms.core is not stale

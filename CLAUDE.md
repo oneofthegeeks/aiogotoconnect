@@ -1,12 +1,12 @@
 # aiogotoconnect
 
-Live: v0.5.1 (2026-11-24) — setup page from goto-sms v0.3.0 (Calls line); `aiogotoconnect.sms` (goto-sms for Python: setup page, send, inbound, opt-outs) and calls to the sending number as events (`watch_calls=True`, `on("call")`); 0.4.0 was never published alone. Messaging and voice unchanged since 0.3.2.
+Live: v0.6.0 (2026-12-02) — login hook (`create_goto_sms(allow_login=...)` decides which GoTo accounts may connect), setup page from goto-sms v0.4.0; `aiogotoconnect.sms` (goto-sms for Python: setup page, send, inbound, opt-outs) and calls to the sending number as events (`watch_calls=True`, `on("call")`); 0.4.0 was never published alone. Messaging and voice unchanged since 0.3.2.
 
 ## What This Is
 Async Python client for GoTo Connect: SMS via Messaging v2 and outbound TTS voice calls via SIP. Consumed by the ha-goto Home Assistant integration.
 
 ## Stack
-Python >=3.12, aiohttp, audioop-lts on 3.13+, pure-asyncio SIP + RTP, pytest (pytest-asyncio, auto mode). `aiogotoconnect.sms` (0.4.0; call events 0.5.0; `allow_login` 0.6.0, unreleased): framework-free ASGI app, optional `[sms]` extra (`cryptography>=41`), stdlib sqlite3; ruff + mypy --strict scoped to `src/aiogotoconnect/sms`; e2e uses uvicorn + pytest-playwright.
+Python >=3.12, aiohttp, audioop-lts on 3.13+, pure-asyncio SIP + RTP, pytest (pytest-asyncio, auto mode). `aiogotoconnect.sms` (0.4.0; call events 0.5.0; `allow_login` 0.6.0): framework-free ASGI app, optional `[sms]` extra (`cryptography>=41`), stdlib sqlite3; ruff + mypy --strict scoped to `src/aiogotoconnect/sms`; e2e uses uvicorn + pytest-playwright.
 
 ## Local Development
 ```bash

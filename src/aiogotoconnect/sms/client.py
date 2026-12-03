@@ -251,9 +251,9 @@ class GoToSms:
     async def start(self) -> None:
         """Resolves the encryption key, takes the process lock, checks the stored login (with
         `allow_login`, it waits for the hook), replays pending inbound texts and starts the poller
-        in polling mode (Node's `ready`). Idempotent and shared by
-        concurrent callers. A startup error is cached and raised again (status() then reports it);
-        a cancelled startup is not cached, so a later call retries."""
+        in polling mode (Node's `ready`). Idempotent and shared by concurrent callers. A startup
+        error is cached and raised again (status() then reports it); a cancelled startup is not
+        cached, so a later call retries."""
         await self._ready_core()
 
     async def _ready_core(self) -> Core:

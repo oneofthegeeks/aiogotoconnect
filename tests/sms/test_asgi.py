@@ -30,8 +30,8 @@ from .fake_goto import FakeGoTo
 from .helpers import connected_sms, recorder
 
 BASE = "https://app.example"
-# sha256 of index.html inside goto-sms-setup-ui-v0.3.0.zip (the goto-sms v0.3.0 release asset).
-SETUP_PAGE_SHA256 = "6e970ac51291e4cf817bf15041d7c10d67751ae216d7c3acc85c98c35151a502"
+# sha256 of index.html inside goto-sms-setup-ui-v0.4.0.zip (the goto-sms v0.4.0 release asset).
+SETUP_PAGE_SHA256 = "b96ad38b506f1c52aedb4f35d1902f30a54c44fa5cba632e6f54060a209f90df"
 NO_AUTH = (
     "goto-sms: pass authorize(req) to create_goto_sms "
     "(or allow_unauthenticated_setup=True in development)"
@@ -104,7 +104,7 @@ def test_setup_page_matches_pinned_release() -> None:
     page = files("aiogotoconnect.sms").joinpath("setup/index.html").read_bytes()
     assert hashlib.sha256(page).hexdigest() == SETUP_PAGE_SHA256
     version = files("aiogotoconnect.sms").joinpath("setup/SETUP_UI_VERSION").read_text()
-    assert version.strip() == "v0.3.0"
+    assert version.strip() == "v0.4.0"
     assert setup_html().encode("utf-8") == page
 
 

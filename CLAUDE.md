@@ -6,7 +6,7 @@ Live: v0.5.1 (2026-11-24) — setup page from goto-sms v0.3.0 (Calls line); `aio
 Async Python client for GoTo Connect: SMS via Messaging v2 and outbound TTS voice calls via SIP. Consumed by the ha-goto Home Assistant integration.
 
 ## Stack
-Python >=3.12, aiohttp, audioop-lts on 3.13+, pure-asyncio SIP + RTP, pytest (pytest-asyncio, auto mode). `aiogotoconnect.sms` (0.4.0; call events 0.5.0): framework-free ASGI app, optional `[sms]` extra (`cryptography>=41`), stdlib sqlite3; ruff + mypy --strict scoped to `src/aiogotoconnect/sms`; e2e uses uvicorn + pytest-playwright.
+Python >=3.12, aiohttp, audioop-lts on 3.13+, pure-asyncio SIP + RTP, pytest (pytest-asyncio, auto mode). `aiogotoconnect.sms` (0.4.0; call events 0.5.0; `allow_login` 0.6.0, unreleased): framework-free ASGI app, optional `[sms]` extra (`cryptography>=41`), stdlib sqlite3; ruff + mypy --strict scoped to `src/aiogotoconnect/sms`; e2e uses uvicorn + pytest-playwright.
 
 ## Local Development
 ```bash
@@ -41,6 +41,7 @@ Secrets (SIP device + OAuth client for live smoke tests): Infisical `home` proje
 - REGISTER happens per call (no persistent registration).
 - TLS defaults to verified system CAs; tests inject a self-signed context via `ssl_context`.
 - SMS: `aiogotoconnect.sms` must not import `cryptography` at import time (optional extra); `create_goto_sms` checks for it. Its `GoToApiError` is not re-exported at the top level (name clash with `aiogotoconnect.GoToApiError`).
-- SMS setup page is vendored (byte-for-byte) from a goto-sms release: update with `scripts/update-setup-page.sh vX.Y.Z`, never hand-edit `sms/setup/`.
+- SMS setup page is vendored (byte-for-byte) from a goto-sms release (now v0.4.0, with the refused-login copy): update with `scripts/update-setup-page.sh vX.Y.Z`, never hand-edit `sms/setup/`.
 - Calls (`inbound/calls.py`, 0.5.0): the call-reports API is partly documented; its observed shape is in that module's docstring and in `docs/superpowers/specs/2026-11-18-call-events-design.md`. A refusal (scope `cr.v1.read` missing) backs off to hourly and must never mark the login expired. Not in Node or the shared contract yet: add the `calls` status key to `contract/http.md` when Node lands.
 - `GOTO_SMS_ENV=production` refuses `log_only` at construction and `allow_unauthenticated_setup` without `authorize` (checked at `asgi_app()`). Node behaviour wins when this port and Node disagree.
+- `allow_login` (`login_gate.py`, 0.6.0; Node `allowLogin` since goto-sms 0.4.0): fail closed, only a literal `True` allows; no timeout on the hook itself (the identity lookup has 10 s); runs before a login/seed is stored and once in `start()`, never on refresh. Decide by `user_id`, check `emails` not `email`. Never log the id or addresses; an exception is logged at DEBUG by name. Error code `login_refused`; the wipe warning text is fixed (see conformance C32-C37).
